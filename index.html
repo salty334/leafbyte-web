@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LeafByte Web · 虫食叶面积复核</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --panel:#ffffff; --border:#d9dde3; --text:#1a1f26; --muted:#6b7280;
+    --accent:#0a7d3f; --accent2:#1a9e4b; --warn:#c0392b; --amber:#e8a020;
+    --shadow:0 1px 3px rgba(0,0,0,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--text); background:var(--bg); display:flex; flex-direction:column; height:100vh; overflow:hidden;
+  }
+  header{
+    background:var(--panel); border-bottom:1px solid var(--border); padding:8px 14px;
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap; box-shadow:var(--shadow); z-index:5;
+  }
+  .brand{font-weight:700; font-size:15px; white-space:nowrap}
+  .brand small{color:var(--muted); font-weight:400; margin-left:6px}
+  .toolbar{display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1}
+  button{
+    background:#fff; border:1px solid var(--border); border-radius:6px; padding:6px 12px;
+    cursor:pointer; font-size:13px; color:var(--text); white-space:nowrap;
+  }
+  button:hover{border-color:#b9c0ca}
+  button.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+  button.primary:hover{background:#086a34}
+  button.active{background:var(--accent); color:#fff; border-color:var(--accent)}
+  button.toolbtn{min-width:60px}
+  select,input[type=number]{border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-size:13px; background:#fff}
+  input[type=number]{width:72px}
+  label.inline{display:flex; align-items:center; gap:4px; font-size:13px; color:var(--muted)}
+  main{flex:1; display:flex; min-height:0}
+  aside.side{background:var(--panel); overflow:auto; flex-shrink:0}
+  #fileList{width:210px; border-right:1px solid var(--border); padding:8px}
+  #fileList .item{
+    display:flex; align-items:center; gap:8px; padding:6px; border-radius:6px; cursor:pointer;
+    border:1px solid transparent; margin-bottom:4px;
+  }
+  #fileList .item:hover{background:#eef1f5}
+  #fileList .item.sel{background:#e3efe7; border-color:var(--accent2)}
+  #fileList .item img{width:44px; height:44px; object-fit:cover; border-radius:4px; background:#000; flex-shrink:0}
+  #fileList .item .nm{font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1}
+  #fileList .item .pct{font-size:11px; font-weight:600; color:var(--accent); white-space:nowrap}
+  #canvasWrap{flex:1; position:relative; background:#2b2f36; min-width:0; display:flex; align-items:center; justify-content:center}
+  #view{display:block; cursor:crosshair}
+  #emptyHint{color:#9aa3ad; font-size:14px; position:absolute; pointer-events:none}
+  #panel{width:300px; border-left:1px solid var(--border); padding:12px; overflow:auto}
+  .section{margin-bottom:16px}
+  .section h3{margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted)}
+  .row{display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap}
+  .row label{font-size:13px}
+  input[type=range]{flex:1; min-width:120px}
+  .result{background:#f0f7f2; border:1px solid #cfe6d6; border-radius:8px; padding:10px 12px}
+  .result div{display:flex; justify-content:space-between; font-size:13px; padding:2px 0}
+  .result b{font-variant-numeric:tabular-nums}
+  .status{font-size:12px; padding:2px 8px; border-radius:10px; background:#eef1f5}
+  .status.ok{background:#e3efe7; color:#086a34}
+  .status.warn{background:#fdecea; color:#a40000}
+  footer{background:var(--panel); border-top:1px solid var(--border); height:220px; display:flex; flex-direction:column}
+  footer .bar{padding:6px 12px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--border); display:flex; gap:12px; align-items:center}
+  #tableWrap{overflow:auto; flex:1}
+  table{border-collapse:collapse; width:100%; font-size:12px}
+  th,td{padding:5px 10px; text-align:right; border-bottom:1px solid #eef1f5; white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{position:sticky; top:0; background:#fafbfc; color:var(--muted); font-weight:600; z-index:1}
+  td.name{max-width:260px; overflow:hidden; text-overflow:ellipsis}
+  tr.sel{background:#eef6f0}
+  tr:hover{background:#f5f7fa}
+  .hint{color:var(--muted); font-size:12px; line-height:1.5}
+  .sep{height:1px; background:var(--border); margin:10px 0}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">LeafByte Web <small>虫食叶面积复核 · 本地运行</small></div>
+  <div class="toolbar">
+    <button class="primary" id="btnImport">导入图像</button>
+    <select id="calibMode" title="校准方式">
+      <option value="scale">比例尺(4点)</option>
+      <option value="dpi">扫描DPI</option>
+    </select>
+    <span id="scaleCfg" class="row" style="margin:0">
+      <label class="inline">边长 <input id="scaleLength" type="number" value="10" step="0.1" min="0"></label>
+      <select id="unit">
+        <option value="cm" selected>cm</option><option value="mm">mm</option>
+        <option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
+      </select>
+    </span>
+    <span id="dpiCfg" class="row" style="margin:0; display:none">
+      <label class="inline">分辨率 <input id="dpi" type="number" value="600" step="50" min="1"></label>
+    </span>
+    <label class="inline"><input type="radio" name="bg" value="white" checked> 白底</label>
+    <label class="inline"><input type="radio" name="bg" value="black"> 黑底</label>
+    <button id="btnExport">导出 CSV</button>
+    <button id="btnClear">清空</button>
+  </div>
+</header>
+
+<main>
+  <aside class="side" id="fileList"></aside>
+
+  <section id="canvasWrap">
+    <canvas id="view"></canvas>
+    <div id="emptyHint">点击「导入图像」或拖入扫描件开始</div>
+  </section>
+
+  <aside class="side" id="panel">
+    <div class="section">
+      <h3>阈值分割</h3>
+      <div class="row">
+        <input id="thresh" type="range" min="0" max="255" value="128">
+        <span id="threshVal" style="width:34px;text-align:right;font-variant-numeric:tabular-nums">128</span>
+      </div>
+      <div class="row">
+        <button id="btnOtsu">自动(Otsu)</button>
+        <span class="status" id="fuzzyStatus"></span>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>比例尺</h3>
+      <div class="row">
+        <span class="status" id="scaleStatus">未识别</span>
+      </div>
+      <div class="row">
+        <button id="btnAutoScale">自动识别</button>
+        <button id="btnManualScale">手动点选4点</button>
+        <button id="btnClearScale">清除</button>
+      </div>
+      <div class="hint" id="scaleHint">比例尺为4个黑点构成的正方形，边长为上方设置的「边长」。</div>
+    </div>
+
+    <div class="section">
+      <h3>手动修正</h3>
+      <div class="row">
+        <button class="toolbtn active" id="toolPan">平移</button>
+        <button class="toolbtn" id="toolDraw">涂抹取食</button>
+        <button class="toolbtn" id="toolEdge">边缘线补齐</button>
+        <button class="toolbtn" id="toolErase">擦除</button>
+      </div>
+      <div class="row">
+        <label class="inline">画笔 <input id="brushSize" type="range" min="1" max="60" value="12"></label>
+      </div>
+      <div class="row">
+        <button id="btnUndo">撤销一笔</button>
+        <button id="btnClearManual">清空手绘</button>
+        <button id="btnFit">适应窗口</button>
+      </div>
+      <div class="hint">「涂抹取食」直接涂满漏检区域；「边缘线补齐」沿缺刻外缘画一条线，松手后缺口自动补齐；「擦除」去掉误判的孔。</div>
+    </div>
+
+    <div class="section">
+      <h3>结果</h3>
+      <div class="result">
+        <div><span>总叶面积</span><b id="resTotal">—</b></div>
+        <div><span>取食面积</span><b id="resConsumed">—</b></div>
+        <div><span>取食百分比</span><b id="resPercent">—</b></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>元数据</h3>
+      <div class="row"><label class="inline">样本编号 <input id="sampleNumber" type="text" style="width:90px"></label></div>
+      <div class="row"><label class="inline">备注 <input id="notes" type="text" style="width:180px"></label></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <div class="bar">
+    <span>共 <b id="countTotal">0</b> 张</span>
+    <span>已测量 <b id="countMeasured">0</b></span>
+    <span id="calibSummary"></span>
+  </div>
+  <div id="tableWrap">
+    <table>
+      <thead><tr>
+        <th>文件名</th><th>样本编号</th><th>总叶面积</th><th>取食面积</th><th>取食%</th><th>状态</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</footer>
+
+<input type="file" id="fileInput" multiple accept="image/*" style="display:none">
+
+<script id="core">
+/* ============ CORE ALGORITHM (移植自 LeafByte 源码) ============ */
+/* LeafByte: TheBeruriahIncident/leafbyte, Methods Ecol Evol 2020.
+   阈值: luma=0.299R+0.587G+0.114B; Otsu 求阈值;
+   白底: luma < threshold 为前景(叶片/比例尺点); 黑底: luma > threshold 为前景。
+   连通域: 4-连通; 最大前景=叶片; 次大4个=比例尺点; 被叶片包围的背景=取食孔。 */
+
+function lumaHistogram(data, w, h) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    const luma = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    let b = Math.round(luma);
+    if (b < 0) b = 0; else if (b > 255) b = 255;
+    hist[b]++;
+  }
+  return hist;
+}
+
+function otsuThreshold(hist) {
+  const N = hist.length;
+  let sumOfOmegas = 0, sumOfMuNum = 0;
+  for (let i = 0; i < N; i++) { sumOfOmegas += hist[i]; sumOfMuNum += i * hist[i]; }
+  let omega0 = 0, mu0Num = 0, maxVar = 0, bestCut = 0;
+  for (let i = 0; i < N; i++) {
+    omega0 += hist[i];
+    const omega1 = sumOfOmegas - omega0;
+    if (omega0 === 0 || omega1 === 0) continue;
+    mu0Num += i * hist[i];
+    const mu1Num = sumOfMuNum - mu0Num;
+    const mu0 = mu0Num / omega0, mu1 = mu1Num / omega1;
+    const v = omega0 * omega1 * (mu0 - mu1) * (mu0 - mu1);
+    if (v >= maxVar) { maxVar = v; bestCut = i; }
+  }
+  return bestCut; // 0..255
+}
+
+function thresholdMask(data, w, h, thresh, blackBg) {
+  const mask = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    const luma = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    const fg = blackBg ? (luma > thresh) : (luma < thresh);
+    mask[i] = fg ? 1 : 0;
+  }
+  return mask;
+}
+
+// 连通域标注。返回 occupied(前景) 与 empty(背景) 分量, 以及每像素前景标签。
+function labelComponents(mask, w, h) {
+  const n = w * h;
+  const occLabel = new Int32Array(n).fill(-1);
+  const queue = new Int32Array(n);
+  const visited = new Uint8Array(n);
+
+  const occupied = [];
+  let nextOcc = 1;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || visited[i]) continue;
+    let head = 0, tail = 0; queue[tail++] = i; visited[i] = 1;
+    const label = nextOcc++;
+    let size = 0, sx = 0, sy = 0, minx = w, miny = h, maxx = -1, maxy = -1;
+    const x0 = i % w, y0 = (i / w) | 0;
+    while (head < tail) {
+      const p = queue[head++];
+      occLabel[p] = label; size++;
+      const x = p % w, y = (p / w) | 0;
+      sx += x; sy += y;
+      if (x < minx) minx = x; if (x > maxx) maxx = x;
+      if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x > 0 && mask[p - 1] && !visited[p - 1]) { visited[p - 1] = 1; queue[tail++] = p - 1; }
+      if (x < w - 1 && mask[p + 1] && !visited[p + 1]) { visited[p + 1] = 1; queue[tail++] = p + 1; }
+      if (y > 0 && mask[p - w] && !visited[p - w]) { visited[p - w] = 1; queue[tail++] = p - w; }
+      if (y < h - 1 && mask[p + w] && !visited[p + w]) { visited[p + w] = 1; queue[tail++] = p + w; }
+    }
+    occupied.push({ label, size, x0, y0, cx: sx / size, cy: sy / size, minx, miny, maxx, maxy });
+  }
+
+  const empty = [];
+  let nextEmpty = -2;
+  const visited2 = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (mask[i] || visited2[i]) continue;
+    let head = 0, tail = 0; queue[tail++] = i; visited2[i] = 1;
+    const label = nextEmpty--;
+    let size = 0, touchesBorder = false;
+    const neighbors = new Set();
+    const x0 = i % w, y0 = (i / w) | 0;
+    while (head < tail) {
+      const p = queue[head++]; size++;
+      const x = p % w, y = (p / w) | 0;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesBorder = true;
+      if (x > 0) { const q = p - 1; if (mask[q]) { if (occLabel[q] > 0) neighbors.add(occLabel[q]); } else if (!visited2[q]) { visited2[q] = 1; queue[tail++] = q; } }
+      if (x < w - 1) { const q = p + 1; if (mask[q]) { if (occLabel[q] > 0) neighbors.add(occLabel[q]); } else if (!visited2[q]) { visited2[q] = 1; queue[tail++] = q; } }
+      if (y > 0) { const q = p - w; if (mask[q]) { if (occLabel[q] > 0) neighbors.add(occLabel[q]); } else if (!visited2[q]) { visited2[q] = 1; queue[tail++] = q; } }
+      if (y < h - 1) { const q = p + w; if (mask[q]) { if (occLabel[q] > 0) neighbors.add(occLabel[q]); } else if (!visited2[q]) { visited2[q] = 1; queue[tail++] = q; } }
+    }
+    empty.push({ label, size, x0, y0, touchesBorder, neighbors });
+  }
+
+  return { occupied, empty, occLabel };
+}
+
+// 提取叶片、取食孔、比例尺点; 返回 role 图: 0=背景/无关, 1=叶片, 2=孔, 3=其他前景。
+function extractStructures(comp, w, h, minDotSize) {
+  const n = w * h;
+  const role = new Int32Array(n);
+  const occ = comp.occupied;
+  if (occ.length === 0) return { leaf: null, holes: [], scaleDots: [], role };
+
+  const sorted = occ.slice().sort((a, b) => b.size - a.size);
+  const leaf = sorted[0];
+  const scaleDots = sorted.slice(1, 5).filter(c => c.size >= (minDotSize || 6));
+
+  for (let i = 0; i < n; i++) {
+    const l = comp.occLabel[i];
+    if (l === leaf.label) role[i] = 1;
+    else if (l > 0) role[i] = 3;
+  }
+
+  const holes = [];
+  const q = new Int32Array(n);
+  for (const e of comp.empty) {
+    if (e.touchesBorder || !e.neighbors.has(leaf.label)) continue;
+    holes.push(e);
+    // 用 BFS 从成员点淹没该背景分量, 标记为孔(role=2)
+    let head = 0, tail = 0; q[tail++] = e.x0 + e.y0 * w; role[q[0]] = 2;
+    while (head < tail) {
+      const p = q[head++];
+      const x = p % w, y = (p / w) | 0;
+      if (x > 0 && role[p - 1] === 0) { role[p - 1] = 2; q[tail++] = p - 1; }
+      if (x < w - 1 && role[p + 1] === 0) { role[p + 1] = 2; q[tail++] = p + 1; }
+      if (y > 0 && role[p - w] === 0) { role[p - w] = 2; q[tail++] = p - w; }
+      if (y < h - 1 && role[p + w] === 0) { role[p + w] = 2; q[tail++] = p + w; }
+    }
+  }
+  return { leaf, holes, scaleDots, role };
+}
+
+// 由 role + 掩码计算面积(像素)。role 由 auto|draw 组合掩码标注。
+// autoMask=自动分割前景; drawMask=用户补画(涂抹/边缘线); excludeMask=擦除排除。
+// 叶片标准部分=role==1 且 autoMask; 补画部分=role==1 且 !autoMask(即 drawMask); 孔=role==2。
+function computeAreas(role, autoMask, drawMask, excludeMask, w, h) {
+  let standardPx = 0, drawingPx = 0, holePx = 0;
+  const n = w * h;
+  for (let i = 0; i < n; i++) {
+    if (excludeMask && excludeMask[i]) continue;
+    if (role[i] === 1) { if (autoMask[i]) standardPx++; else drawingPx++; }
+    else if (role[i] === 2) holePx++;
+  }
+  const consumedPx = drawingPx + holePx;
+  const totalPx = standardPx + consumedPx;
+  const percent = totalPx > 0 ? consumedPx / totalPx * 100 : 0;
+  return { leafPx: standardPx, holePx, drawingPx, consumedPx, totalPx, percent };
+}
+
+// 由4个点(正方形四角)求边长(像素), 取四条边平均。
+function scaleSideFromDots(dots) {
+  const cx = dots.reduce((s, d) => s + d.x, 0) / 4;
+  const cy = dots.reduce((s, d) => s + d.y, 0) / 4;
+  const order = dots.map((d, i) => ({ i, a: Math.atan2(d.y - cy, d.x - cx) }))
+    .sort((a, b) => a.a - b.a).map(o => o.i);
+  let s = 0;
+  for (let k = 0; k < 4; k++) {
+    const p = dots[order[k]], q = dots[order[(k + 1) % 4]];
+    s += Math.hypot(p.x - q.x, p.y - q.y);
+  }
+  return s / 4;
+}
+
+var LeafByteCore = { lumaHistogram, otsuThreshold, thresholdMask, labelComponents, extractStructures, computeAreas, scaleSideFromDots };
+/* ============ END CORE ============ */
+</script>
+
+<script>
+/* ============ UI ============ */
+const CM_PER_UNIT = { mm: 0.1, cm: 1, m: 100, in: 2.54, ft: 30.48 };
+const MAX_WORK_DIM = 1600;
+
+const $ = id => document.getElementById(id);
+const els = {
+  view: $('view'), fileList: $('fileList'), tbody: $('tbody'), emptyHint: $('emptyHint'),
+  thresh: $('thresh'), threshVal: $('threshVal'), fuzzyStatus: $('fuzzyStatus'),
+  scaleStatus: $('scaleStatus'), scaleHint: $('scaleHint'),
+  resTotal: $('resTotal'), resConsumed: $('resConsumed'), resPercent: $('resPercent'),
+  sampleNumber: $('sampleNumber'), notes: $('notes'),
+  calibMode: $('calibMode'), scaleCfg: $('scaleCfg'), dpiCfg: $('dpiCfg'),
+  scaleLength: $('scaleLength'), unit: $('unit'), dpi: $('dpi'),
+  brushSize: $('brushSize'), countTotal: $('countTotal'), countMeasured: $('countMeasured'),
+  calibSummary: $('calibSummary'),
+};
+
+let records = [];      // 全部图像记录
+let currentIdx = -1;   // 当前选中
+let tool = 'pan';
+
+// 当前选中图像的“工作数据”(易失)
+let W = null; // 选中图工作数据: idx, workCanvas, imageData, w, h, autoMask, drawMask, excludeMask, comp, role, leaf, holes, scaleDots, curStroke
+// 视图变换: 显示坐标 = 工作坐标 * zoom + (tx, ty)
+let view = { zoom: 1, tx: 0, ty: 0 };
+
+/* ---------- 工具函数 ---------- */
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = rej;
+    img.src = url;
+  });
+}
+
+function makeWork(img) {
+  const ow = img.naturalWidth, oh = img.naturalHeight;
+  const f = Math.min(1, MAX_WORK_DIM / Math.max(ow, oh));
+  const w = Math.max(1, Math.round(ow * f)), h = Math.max(1, Math.round(oh * f));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  const imageData = ctx.getImageData(0, 0, w, h);
+  return { workCanvas: c, imageData, w, h, scaleFactor: f };
+}
+
+function makeThumb(workCanvas) {
+  const t = document.createElement('canvas');
+  const s = 88 / Math.max(workCanvas.width, workCanvas.height);
+  t.width = Math.max(1, workCanvas.width * s); t.height = Math.max(1, workCanvas.height * s);
+  t.getContext('2d').drawImage(workCanvas, 0, 0, t.width, t.height);
+  return t.toDataURL('image/png');
+}
+
+/* ---------- 校准 ---------- */
+function getCalib() {
+  const mode = els.calibMode.value;
+  const unit = els.unit.value;
+  if (mode === 'dpi') {
+    const dpi = parseFloat(els.dpi.value) || 600;
+    return { mode: 'dpi', dpi, unit };
+  }
+  const scaleLength = parseFloat(els.scaleLength.value);
+  if (!(scaleLength > 0)) return { mode: 'scale', scaleLength: 0, unit };
+  return { mode: 'scale', scaleLength, unit };
+}
+
+function unitsPerPixelFor(calib, scalePixelSide, workW, origW) {
+  if (calib.mode === 'dpi') {
+    const effDpi = calib.dpi * (workW / origW);       // 降采样后的等效 DPI
+    const cmPerPx = 2.54 / effDpi;
+    return cmPerPx / CM_PER_UNIT[calib.unit];          // 每像素 = ?unit
+  }
+  if (!(scalePixelSide > 0) || !(calib.scaleLength > 0)) return null;
+  return calib.scaleLength / scalePixelSide;           // 每像素 = ?unit (边长单位)
+}
+
+/* ---------- 分析一张图(返回摘要) ---------- */
+function runAnalysis(wdata) {
+  const { imageData, w, h, mask } = wdata;
+  const comp = LeafByteCore.labelComponents(mask, w, h);
+  const structures = LeafByteCore.extractStructures(comp, w, h, 6);
+  return { comp, ...structures, mask };
+}
+
+function buildDrawMask(record, w, h) {
+  const m = new Uint8Array(w * h);
+  for (const st of record.strokes) if (st.tool === 'draw' || st.tool === 'edge') rasterizeStroke(st, m, w, h);
+  return m;
+}
+function buildExcludeMask(record, w, h) {
+  const m = new Uint8Array(w * h);
+  for (const st of record.strokes) if (st.tool === 'erase') rasterizeStroke(st, m, w, h);
+  return m;
+}
+function hasDrawing(record) { return record.strokes.some(s => s.tool === 'draw' || s.tool === 'edge'); }
+
+function rasterizeStroke(st, dst, w, h) {
+  const pts = st.pts, r = st.r;
+  if (pts.length === 0) return;
+  if (pts.length === 1) { paintDot(pts[0].x, pts[0].y, r, dst, w, h); return; }
+  for (let i = 1; i < pts.length; i++) paintLine(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, r, dst, w, h);
+}
+
+function paintDot(cx, cy, r, dst, w, h) {
+  const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(w - 1, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(h - 1, Math.ceil(cy + r));
+  const r2 = r * r;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const dx = x - cx, dy = y - cy;
+    if (dx * dx + dy * dy <= r2) dst[y * w + x] = 1;
+  }
+}
+
+function paintLine(x0, y0, x1, y1, r, dst, w, h) {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.max(1, Math.ceil(dist / Math.max(1, r * 0.4)));
+  for (let s = 0; s <= steps; s++) {
+    paintDot(x0 + (x1 - x0) * s / steps, y0 + (y1 - y0) * s / steps, r, dst, w, h);
+  }
+}
+
+function computeRecordSummary(structures, autoMask, drawMask, excludeMask, calib, workW, origW, w, h) {
+  const areas = LeafByteCore.computeAreas(structures.role, autoMask, drawMask, excludeMask, w, h);
+  let scalePixelSide = null, scaleFound = false;
+  if (calib.mode === 'scale' && structures.scaleDots.length === 4) {
+    scalePixelSide = LeafByteCore.scaleSideFromDots(structures.scaleDots);
+    scaleFound = true;
+  }
+  const upp = unitsPerPixelFor(calib, scalePixelSide, workW, origW);
+  const unit = calib.unit;
+  let totalArea = null, consumedArea = null;
+  if (upp != null) { totalArea = areas.totalPx * upp * upp; consumedArea = areas.consumedPx * upp * upp; }
+  return { ...areas, scaleFound, scalePixelSide, unit, totalArea, consumedArea };
+}
+
+function fmt3(x) { return x == null ? '' : x.toFixed(3); }
+function fmtPct(x) { return x == null ? '—' : x.toFixed(2) + '%'; }
+
+/* ---------- 渲染 ---------- */
+function render() {
+  const c = els.view;
+  const wrap = $('canvasWrap');
+  const cw = wrap.clientWidth, ch = wrap.clientHeight;
+  c.width = cw; c.height = ch;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2b2f36'; ctx.fillRect(0, 0, cw, ch);
+
+  if (!W) { return; }
+  const { workCanvas, w, h } = W;
+  ctx.save();
+  ctx.translate(view.tx, view.ty); ctx.scale(view.zoom, view.zoom);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(workCanvas, 0, 0, w, h);
+  if (W.overlayCanvas) ctx.drawImage(W.overlayCanvas, 0, 0, w, h);
+  // 比例尺点标记
+  if (W.scaleDots) {
+    ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2 / view.zoom;
+    for (const d of W.scaleDots) {
+      const s = 7 / view.zoom;
+      ctx.beginPath();
+      ctx.moveTo(d.x - s, d.y - s); ctx.lineTo(d.x + s, d.y + s);
+      ctx.moveTo(d.x + s, d.y - s); ctx.lineTo(d.x - s, d.y + s);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function buildOverlay(wdata, structures, drawMask, excludeMask) {
+  const { w, h } = wdata;
+  const oc = document.createElement('canvas'); oc.width = w; oc.height = h;
+  const octx = oc.getContext('2d');
+  const img = octx.createImageData(w, h);
+  const role = structures.role;
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    const isHole = role[i] === 2;
+    const drawn = drawMask && drawMask[i], excluded = excludeMask && excludeMask[i];
+    if (excluded) { img.data[o] = 220; img.data[o + 1] = 60; img.data[o + 2] = 60; img.data[o + 3] = 90; }
+    else if (drawn) { img.data[o] = 255; img.data[o + 1] = 200; img.data[o + 2] = 60; img.data[o + 3] = 150; }
+    else if (isHole) { img.data[o] = 46; img.data[o + 1] = 180; img.data[o + 2] = 92; img.data[o + 3] = 128; }
+  }
+  // 叶片轮廓
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (role[i] !== 1) continue;
+    if ((x > 0 && role[i - 1] !== 1) || (x < w - 1 && role[i + 1] !== 1) ||
+        (y > 0 && role[i - w] !== 1) || (y < h - 1 && role[i + w] !== 1)) {
+      const o = i * 4; img.data[o] = 10; img.data[o + 1] = 125; img.data[o + 2] = 63; img.data[o + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return oc;
+}
+
+/* ---------- 处理选中图像 ---------- */
+async function processCurrent() {
+  if (currentIdx < 0) return;
+  const record = records[currentIdx];
+  const img = await loadImage(record.file);
+  const wdata = makeWork(img);
+  record.origW = img.naturalWidth; record.origH = img.naturalHeight;
+  if (record.threshold == null) {
+    const hist = LeafByteCore.lumaHistogram(wdata.imageData.data, wdata.w, wdata.h);
+    record.otsu = LeafByteCore.otsuThreshold(hist);
+    record.threshold = record.otsu;
+  }
+  els.thresh.value = Math.round(record.threshold);
+  els.threshVal.textContent = Math.round(record.threshold);
+  W = { idx: currentIdx, ...wdata };
+  rebuildAnalysis();
+  fitView();
+}
+
+function rebuildAnalysis() {
+  if (!W) return;
+  const record = records[W.idx];
+  const thresh = Math.round(record.threshold);
+  record.threshold = thresh;
+  const w = W.w, h = W.h;
+  const autoMask = LeafByteCore.thresholdMask(W.imageData.data, w, h, thresh, isBlackBg());
+  W.autoMask = autoMask;
+
+  // 比例尺点只从自动分割里找(与 LeafByte 相同, 在绘制之前识别);
+  // 若用户手动点选过, 则保留手动点, 避免阈值变化/绘制时被覆盖
+  const autoComp = LeafByteCore.labelComponents(autoMask, w, h);
+  const autoStruct = LeafByteCore.extractStructures(autoComp, w, h, 6);
+  if (record.scaleManual) {
+    W.scaleDots = record.scaleDots || [];
+  } else {
+    W.scaleDots = autoStruct.scaleDots;
+  }
+
+  const drawMask = buildDrawMask(record, w, h);
+  const excludeMask = buildExcludeMask(record, w, h);
+  W.drawMask = drawMask; W.excludeMask = excludeMask;
+
+  // 叶片/孔从“自动 + 补画”组合掩码里找; 补画边缘线会把缺刻封成孔(自动补齐)
+  let comp, leaf, holes, role;
+  if (hasDrawing(record)) {
+    const combined = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) combined[i] = autoMask[i] | drawMask[i];
+    comp = LeafByteCore.labelComponents(combined, w, h);
+    const st = LeafByteCore.extractStructures(comp, w, h, 6);
+    leaf = st.leaf; holes = st.holes; role = st.role;
+  } else {
+    comp = autoComp; leaf = autoStruct.leaf; holes = autoStruct.holes; role = autoStruct.role;
+  }
+  W.comp = comp; W.leaf = leaf; W.holes = holes; W.role = role;
+  W.overlayCanvas = buildOverlay(W, { role }, drawMask, excludeMask);
+  updateResultFor(record);
+  updateScaleStatus();
+  updatePanel();
+}
+
+function updateResultFor(record) {
+  if (!W || record !== records[W.idx]) return;
+  const calib = getCalib();
+  const summary = computeRecordSummary({ role: W.role, scaleDots: W.scaleDots }, W.autoMask, W.drawMask, W.excludeMask, calib, W.w, record.origW, W.w, W.h);
+  record.summary = summary;
+  const unit = calib.unit;
+  els.resTotal.textContent = summary.totalArea == null ? '—' : fmt3(summary.totalArea) + ' ' + unit + '²';
+  els.resConsumed.textContent = summary.consumedArea == null ? '—' : fmt3(summary.consumedArea) + ' ' + unit + '²';
+  els.resPercent.textContent = fmtPct(summary.percent);
+  refreshTable();
+}
+
+function updateScaleStatus() {
+  const calib = getCalib();
+  if (calib.mode === 'dpi') { setScaleStatus('DPI 校准', 'ok'); return; }
+  if (!W) return;
+  const n = W.scaleDots.length;
+  if (n === 4) setScaleStatus('已识别 (边长≈' + Math.round(LeafByteCore.scaleSideFromDots(W.scaleDots)) + 'px)', 'ok');
+  else if (n > 0) setScaleStatus('仅 ' + n + '/4 点', 'warn');
+  else setScaleStatus('未识别', 'warn');
+}
+
+function setScaleStatus(txt, cls) {
+  els.scaleStatus.textContent = txt;
+  els.scaleStatus.className = 'status ' + (cls || '');
+}
+
+function isBlackBg() { return document.querySelector('input[name=bg]:checked').value === 'black'; }
+
+function updatePanel() {
+  const record = currentIdx >= 0 ? records[currentIdx] : null;
+  els.thresh.value = record ? record.threshold : 128;
+  els.threshVal.textContent = record ? Math.round(record.threshold) : 128;
+  els.fuzzyStatus.textContent = '';
+  if (record) {
+    els.sampleNumber.value = record.sampleNumber || '';
+    els.notes.value = record.notes || '';
+  }
+}
+
+/* ---------- 表格 ---------- */
+function refreshTable() {
+  const tb = els.tbody;
+  tb.innerHTML = '';
+  let measured = 0;
+  records.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    if (i === currentIdx) tr.className = 'sel';
+    const s = r.summary;
+    const status = s ? (s.leafPx === 0 && s.consumedPx === 0 ? '无叶片' : '已测量') : '待处理';
+    if (s && !(s.leafPx === 0 && s.consumedPx === 0)) measured++;
+    const unit = s ? s.unit : '';
+    tr.innerHTML =
+      '<td class="name" title="' + escapeHtml(r.name) + '">' + escapeHtml(r.name) + '</td>' +
+      '<td>' + escapeHtml(r.sampleNumber || '') + '</td>' +
+      '<td>' + (s && s.totalArea != null ? fmt3(s.totalArea) : '') + '</td>' +
+      '<td>' + (s && s.consumedArea != null ? fmt3(s.consumedArea) : '') + '</td>' +
+      '<td>' + (s ? fmtPct(s.percent) : '') + '</td>' +
+      '<td>' + status + '</td>';
+    tr.onclick = () => selectRecord(i);
+    tb.appendChild(tr);
+  });
+  els.countTotal.textContent = records.length;
+  els.countMeasured.textContent = measured;
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+/* ---------- 文件列表 ---------- */
+function refreshFileList() {
+  const fl = els.fileList;
+  fl.innerHTML = '';
+  records.forEach((r, i) => {
+    const d = document.createElement('div');
+    d.className = 'item' + (i === currentIdx ? ' sel' : '');
+    d.innerHTML = '<img src="' + r.thumb + '"><div class="nm">' + escapeHtml(r.name) + '</div>' +
+      '<div class="pct">' + (r.summary ? fmtPct(r.summary.percent) : '') + '</div>';
+    d.onclick = () => selectRecord(i);
+    fl.appendChild(d);
+  });
+}
+
+/* ---------- 选择记录 ---------- */
+function selectRecord(i) {
+  if (i === currentIdx) return;
+  currentIdx = i;
+  W = null; // 丢弃旧工作数据
+  refreshFileList(); refreshTable();
+  els.emptyHint.style.display = 'none';
+  processCurrent();
+}
+
+/* ---------- 视图 ---------- */
+function fitView() {
+  if (!W) return;
+  const wrap = $('canvasWrap');
+  const cw = wrap.clientWidth, ch = wrap.clientHeight;
+  const pad = 24;
+  const zoom = Math.min((cw - pad * 2) / W.w, (ch - pad * 2) / W.h);
+  view.zoom = zoom;
+  view.tx = (cw - W.w * zoom) / 2;
+  view.ty = (ch - W.h * zoom) / 2;
+  render();
+}
+
+function canvasPos(e) {
+  const r = els.view.getBoundingClientRect();
+  return { mx: e.clientX - r.left, my: e.clientY - r.top };
+}
+function toWork(mx, my) { return { x: (mx - view.tx) / view.zoom, y: (my - view.ty) / view.zoom }; }
+
+/* ---------- 手绘 ---------- */
+function brushRadius() { return Math.max(1, parseFloat(els.brushSize.value) || 12); }
+
+function renderOverlayOnly() { render(); }
+
+function commitStrokeToRecord() {
+  if (!W || !W.curStroke) return;
+  records[W.idx].strokes.push(W.curStroke);
+  W.curStroke = null;
+  // 重新组合掩码 + 重新连通域标注(边缘线会触发缺口自动填充)
+  rebuildAnalysis();
+  render();
+}
+
+function strokeRadius(tool) { return tool === 'edge' ? 1.5 : brushRadius(); }
+
+function applyBrushToMasks(x, y) {
+  if (!W || !W.curStroke) return;
+  const st = W.curStroke;
+  const r = st.r;
+  const dst = st.tool === 'erase' ? W.excludeMask : W.drawMask;
+  const pts = st.pts;
+  if (pts.length) {
+    const last = pts[pts.length - 1];
+    paintLine(last.x, last.y, x, y, r, dst, W.w, W.h);
+  } else {
+    paintDot(x, y, r, dst, W.w, W.h);
+  }
+  pts.push({ x, y });
+  // 实时更新覆盖层(仅当前笔, 不重新标注)
+  W.overlayCanvas = buildOverlay(W, { role: W.role }, W.drawMask, W.excludeMask);
+  render();
+}
+
+/* ---------- 事件 ---------- */
+let panning = false, lastPan = null;
+
+els.view.addEventListener('mousedown', e => {
+  if (!W) return;
+  const p = canvasPos(e);
+  if (tool === 'pan') { panning = true; lastPan = p; els.view.style.cursor = 'grabbing'; return; }
+  if (tool === 'draw' || tool === 'edge' || tool === 'erase') {
+    const wpt = toWork(p.mx, p.my);
+    if (wpt.x < 0 || wpt.y < 0 || wpt.x >= W.w || wpt.y >= W.h) return;
+    W.curStroke = { tool, r: strokeRadius(tool), pts: [] };
+    applyBrushToMasks(wpt.x, wpt.y);
+  }
+  if (tool === 'scale') {
+    const wpt = toWork(p.mx, p.my);
+    addScaleDot(wpt.x, wpt.y);
+  }
+});
+
+window.addEventListener('mousemove', e => {
+  if (!W) return;
+  const p = canvasPos(e);
+  if (panning && lastPan) {
+    view.tx += p.mx - lastPan.mx; view.ty += p.my - lastPan.my;
+    lastPan = p; render();
+  } else if ((tool === 'draw' || tool === 'edge' || tool === 'erase') && W.curStroke) {
+    const wpt = toWork(p.mx, p.my);
+    applyBrushToMasks(wpt.x, wpt.y);
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (panning) { panning = false; els.view.style.cursor = tool === 'pan' ? 'grab' : 'crosshair'; }
+  if (W && W.curStroke && (tool === 'draw' || tool === 'edge' || tool === 'erase')) commitStrokeToRecord();
+});
+
+els.view.addEventListener('wheel', e => {
+  if (!W) return;
+  e.preventDefault();
+  const p = canvasPos(e);
+  const before = toWork(p.mx, p.my);
+  const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+  view.zoom = Math.min(20, Math.max(0.02, view.zoom * factor));
+  view.tx = p.mx - before.x * view.zoom;
+  view.ty = p.my - before.y * view.zoom;
+  render();
+}, { passive: false });
+
+// 触屏基础支持
+els.view.addEventListener('touchstart', e => {
+  if (!W) return; e.preventDefault();
+  const t = e.touches[0]; const p = canvasPos({ clientX: t.clientX, clientY: t.clientY });
+  if (tool === 'draw' || tool === 'edge' || tool === 'erase') { const wpt = toWork(p.mx, p.my); W.curStroke = { tool, r: strokeRadius(tool), pts: [] }; applyBrushToMasks(wpt.x, wpt.y); }
+  else if (tool === 'pan') { panning = true; lastPan = p; }
+}, { passive: false });
+els.view.addEventListener('touchmove', e => {
+  if (!W) return; e.preventDefault();
+  const t = e.touches[0]; const p = canvasPos({ clientX: t.clientX, clientY: t.clientY });
+  if (panning && lastPan) { view.tx += p.mx - lastPan.mx; view.ty += p.my - lastPan.my; lastPan = p; render(); }
+  else if (W.curStroke) { const wpt = toWork(p.mx, p.my); applyBrushToMasks(wpt.x, wpt.y); }
+}, { passive: false });
+els.view.addEventListener('touchend', () => { if (panning) panning = false; if (W && W.curStroke) commitStrokeToRecord(); });
+
+function addScaleDot(x, y) {
+  if (!W) return;
+  if (!W.manualScaleDots) W.manualScaleDots = [];
+  if (W.manualScaleDots.length >= 4) W.manualScaleDots = [];
+  W.manualScaleDots.push({ x, y });
+  if (W.manualScaleDots.length === 4) {
+    W.scaleDots = W.manualScaleDots.map(d => ({ x: d.x, y: d.y }));
+    records[W.idx].scaleDots = W.scaleDots.slice();
+    records[W.idx].scaleManual = true;
+    W.manualScaleDots = null;
+    setTool('pan');
+    updateScaleStatus();
+    updateResultFor(records[W.idx]);
+    render();
+  } else {
+    // 暂时显示已点选的点
+    W.scaleDots = W.manualScaleDots.map(d => ({ x: d.x, y: d.y }));
+    updateScaleStatus();
+    render();
+  }
+}
+
+function setTool(t) {
+  tool = t;
+  ['toolPan', 'toolDraw', 'toolEdge', 'toolErase'].forEach(id => $(id).classList.remove('active'));
+  if (t === 'pan') $('toolPan').classList.add('active');
+  if (t === 'draw') $('toolDraw').classList.add('active');
+  if (t === 'edge') $('toolEdge').classList.add('active');
+  if (t === 'erase') $('toolErase').classList.add('active');
+  els.view.style.cursor = t === 'pan' ? 'grab' : 'crosshair';
+}
+
+$('toolPan').onclick = () => setTool('pan');
+$('toolDraw').onclick = () => setTool('draw');
+$('toolEdge').onclick = () => setTool('edge');
+$('toolErase').onclick = () => setTool('erase');
+
+$('btnManualScale').onclick = () => {
+  if (!W) return;
+  setTool('scale');
+  W.manualScaleDots = [];
+  W.scaleDots = [];
+  setScaleStatus('请在图上依次点击4个角点', 'warn');
+  render();
+};
+
+$('btnAutoScale').onclick = () => {
+  if (!W) return;
+  const record = records[W.idx];
+  W.manualScaleDots = null;
+  record.scaleManual = false;
+  // 重新按最大连通域取比例尺点(用自动分割掩码)
+  const autoComp = LeafByteCore.labelComponents(W.autoMask, W.w, W.h);
+  const occ = autoComp.occupied.slice().sort((a, b) => b.size - a.size);
+  W.scaleDots = occ.slice(1, 5).filter(c => c.size >= 6).map(c => ({ x: c.cx, y: c.cy }));
+  record.scaleDots = W.scaleDots;
+  updateScaleStatus();
+  updateResultFor(record);
+  render();
+};
+
+$('btnClearScale').onclick = () => {
+  if (!W) return;
+  const record = records[W.idx];
+  W.scaleDots = []; W.manualScaleDots = null;
+  record.scaleDots = []; record.scaleManual = false;
+  updateScaleStatus();
+  updateResultFor(record);
+  render();
+};
+
+$('btnUndo').onclick = () => {
+  if (!W) return;
+  const record = records[W.idx];
+  if (record.strokes.length === 0) return;
+  record.strokes.pop();
+  rebuildAnalysis(); render();
+};
+
+$('btnClearManual').onclick = () => {
+  if (!W) return;
+  const record = records[W.idx];
+  record.strokes = [];
+  rebuildAnalysis(); render();
+};
+
+$('btnFit').onclick = fitView;
+
+$('btnOtsu').onclick = () => {
+  if (!W) return;
+  const record = records[W.idx];
+  record.threshold = record.otsu;
+  els.thresh.value = record.otsu;
+  els.threshVal.textContent = record.otsu;
+  rebuildAnalysis(); render();
+};
+
+let threshDebounce = null;
+$('thresh').addEventListener('input', () => {
+  const v = Math.round(parseFloat(els.thresh.value));
+  els.threshVal.textContent = v;
+  if (!W) return;
+  records[W.idx].threshold = v;
+  if (threshDebounce) clearTimeout(threshDebounce);
+  threshDebounce = setTimeout(() => { rebuildAnalysis(); render(); }, 60);
+});
+$('thresh').addEventListener('change', () => {
+  if (!W) return;
+  records[W.idx].threshold = Math.round(parseFloat(els.thresh.value));
+  els.threshVal.textContent = records[W.idx].threshold;
+  rebuildAnalysis(); render();
+});
+
+// 元数据
+$('sampleNumber').addEventListener('change', e => {
+  if (currentIdx >= 0) { records[currentIdx].sampleNumber = e.target.value; refreshTable(); }
+});
+$('notes').addEventListener('change', e => {
+  if (currentIdx >= 0) records[currentIdx].notes = e.target.value;
+});
+
+// 校准 UI
+$('calibMode').addEventListener('change', e => {
+  const dpi = e.target.value === 'dpi';
+  $('dpiCfg').style.display = dpi ? '' : 'none';
+  $('scaleCfg').style.display = dpi ? 'none' : '';
+  if (W) { updateResultFor(records[W.idx]); updateScaleStatus(); }
+  updateCalibSummary();
+});
+['scaleLength', 'unit', 'dpi'].forEach(id => $(id).addEventListener('change', () => {
+  if (W) { updateResultFor(records[W.idx]); updateScaleStatus(); }
+  updateCalibSummary();
+}));
+
+function updateCalibSummary() {
+  const c = getCalib();
+  els.calibSummary.textContent = c.mode === 'dpi'
+    ? ('校准: 扫描 ' + c.dpi + ' DPI')
+    : ('校准: 比例尺边长 ' + c.scaleLength + ' ' + c.unit);
+}
+updateCalibSummary();
+
+// 背景切换
+document.querySelectorAll('input[name=bg]').forEach(r => r.addEventListener('change', () => {
+  if (W) { rebuildAnalysis(); render(); }
+}));
+
+/* ---------- 导入 ---------- */
+$('btnImport').onclick = () => $('fileInput').click();
+$('fileInput').addEventListener('change', e => { importFiles([...e.target.files]); e.target.value = ''; });
+
+// 拖放
+const wrap = $('canvasWrap');
+wrap.addEventListener('dragover', e => { e.preventDefault(); });
+wrap.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+
+async function importFiles(files) {
+  const imgs = files.filter(f => f.type.startsWith('image/'));
+  if (!imgs.length) return;
+  els.emptyHint.style.display = 'none';
+  const firstNewIdx = records.length;
+  // 顺序处理(避免同时占用内存)
+  for (const file of imgs) {
+    try {
+      const img = await loadImage(file);
+      const wdata = makeWork(img);
+      const hist = LeafByteCore.lumaHistogram(wdata.imageData.data, wdata.w, wdata.h);
+      const otsu = LeafByteCore.otsuThreshold(hist);
+      const mask = LeafByteCore.thresholdMask(wdata.imageData.data, wdata.w, wdata.h, otsu, isBlackBg());
+      const { comp, leaf, holes, scaleDots, role } = runAnalysis({ imageData: wdata.imageData, w: wdata.w, h: wdata.h, mask });
+      const record = {
+        file, name: file.name, thumb: makeThumb(wdata.workCanvas),
+        origW: img.naturalWidth, origH: img.naturalHeight,
+        otsu, threshold: otsu, strokes: [],
+        scaleDots: null, scaleManual: false,
+        sampleNumber: '', notes: '', summary: null,
+      };
+      const summary = computeRecordSummary({ role, scaleDots }, mask, new Uint8Array(wdata.w * wdata.h), new Uint8Array(wdata.w * wdata.h), getCalib(), wdata.w, img.naturalWidth, wdata.w, wdata.h);
+      record.summary = summary;
+      records.push(record);
+      refreshFileList(); refreshTable();
+    } catch (err) {
+      console.error('导入失败:', file.name, err);
+    }
+  }
+  if (records.length > firstNewIdx) {
+    // 导入后选中新导入的第一张
+    currentIdx = firstNewIdx;
+    W = null;
+    refreshFileList(); refreshTable();
+    processCurrent();
+  }
+}
+
+/* ---------- 导出 ---------- */
+$('btnExport').onclick = () => {
+  const c = getCalib();
+  const unit = c.unit;
+  const header = ['Filename', 'Date (year.month.day)', 'Time', 'Latitude (degrees)', 'Longitude (degrees)',
+    'Barcode', 'Sample Number', 'Total Leaf Area (' + unit + '2)', 'Consumed Leaf Area (' + unit + '2)',
+    'Percent Consumed', 'Notes', 'Scale Length (' + unit + ')'];
+  const rows = records.map(r => {
+    const s = r.summary;
+    return [
+      r.name, '', '', '', '', '', r.sampleNumber || '',
+      s && s.totalArea != null ? fmt3(s.totalArea) : '',
+      s && s.consumedArea != null ? fmt3(s.consumedArea) : '',
+      s ? fmt3(s.percent) : '',
+      r.notes || '', c.mode === 'scale' ? fmt3(c.scaleLength) : ''
+    ];
+  });
+  const csv = [header, ...rows].map(r => r.map(v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\n');
+  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'leafbyte_recheck.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('btnClear').onclick = () => {
+  if (!records.length) return;
+  if (!confirm('确定清空全部图像与结果?')) return;
+  records = []; currentIdx = -1; W = null;
+  refreshFileList(); refreshTable();
+  els.emptyHint.style.display = 'block';
+  els.resTotal.textContent = '—'; els.resConsumed.textContent = '—'; els.resPercent.textContent = '—';
+  setScaleStatus('未识别', 'warn');
+};
+
+/* ---------- 窗口大小 ---------- */
+window.addEventListener('resize', () => { if (W) fitView(); else render(); });
+
+// 初始
+refreshFileList(); refreshTable(); render();
+</script>
+</body>
+</html>
