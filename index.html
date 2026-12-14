@@ -121,6 +121,9 @@
         <button id="btnOtsu">自动(Otsu)</button>
         <span class="status" id="fuzzyStatus"></span>
       </div>
+      <div class="row">
+        <label class="inline"><input type="checkbox" id="chkWhiteBg" checked> 识别后背景变纯白</label>
+      </div>
     </div>
 
     <div class="section">
@@ -385,6 +388,7 @@ const els = {
 let records = [];      // 全部图像记录
 let currentIdx = -1;   // 当前选中
 let tool = 'pan';
+let whiteBg = true;    // 识别后背景变纯白
 
 // 当前选中图像的“工作数据”(易失)
 let W = null; // 选中图工作数据: idx, workCanvas, imageData, w, h, autoMask, drawMask, excludeMask, comp, role, leaf, holes, scaleDots, curStroke
@@ -521,7 +525,7 @@ function render() {
   ctx.save();
   ctx.translate(view.tx, view.ty); ctx.scale(view.zoom, view.zoom);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(workCanvas, 0, 0, w, h);
+  ctx.drawImage(whiteBg && W.displayCanvas ? W.displayCanvas : workCanvas, 0, 0, w, h);
   if (W.overlayCanvas) ctx.drawImage(W.overlayCanvas, 0, 0, w, h);
   // 比例尺点标记
   if (W.scaleDots) {
@@ -562,6 +566,21 @@ function buildOverlay(wdata, structures, drawMask, excludeMask) {
   }
   octx.putImageData(img, 0, 0);
   return oc;
+}
+
+// 把背景(role==0)与孔(role==2)替换为纯白, 保留叶片(role==1)与比例尺点等前景(role==3)
+function buildDisplayCanvas(workCanvas, role, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(workCanvas, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < w * h; i++) {
+    const r = role[i];
+    if (r === 0 || r === 2) { const o = i * 4; d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
 }
 
 /* ---------- 处理选中图像 ---------- */
@@ -619,6 +638,7 @@ function rebuildAnalysis() {
   }
   W.comp = comp; W.leaf = leaf; W.holes = holes; W.role = role;
   W.overlayCanvas = buildOverlay(W, { role }, drawMask, excludeMask);
+  W.displayCanvas = buildDisplayCanvas(W.workCanvas, role, w, h);
   updateResultFor(record);
   updateScaleStatus();
   updatePanel();
@@ -978,6 +998,9 @@ updateCalibSummary();
 document.querySelectorAll('input[name=bg]').forEach(r => r.addEventListener('change', () => {
   if (W) { rebuildAnalysis(); render(); }
 }));
+
+// 纯白背景开关
+$('chkWhiteBg').addEventListener('change', e => { whiteBg = e.target.checked; render(); });
 
 /* ---------- 导入 ---------- */
 $('btnImport').onclick = () => $('fileInput').click();
